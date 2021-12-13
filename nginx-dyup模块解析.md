@@ -1,0 +1,20 @@
+# 支持命令
+* dyups_interface，无参数，表示支持动态添加、删除及更新upstream，注册了模块处理函数ngx_http_dyups_interface_handler；
+* dyups_read_msg_timeou：支持一个时间参数，用于设置进程读取消息定时器时间，有这个定时器主要是由于nginx多进程，只有一个进程会收到添加、删除及更新upstream，其他进程无法收到，只能定时读取共享内存消息来添加、删除及更新upstream；
+* dyups_shm_zone_size：支持一个参数，模块共享内存大小；
+* dyups_upstream_conf：支持一个参数，动态配置文件路径；
+* dyups_trylock：on/off二选一，表示是否尝试获取共享内存锁，保证性能，主要在ngx_dyups_delete_upstream和ngx_dyups_update_upstream函数中使用，当然有在ngx_http_dyups_init_main_conf和解析配置文件中有进行相关初始化。
+# 主要处理流程
+* 模块初始化
+模块初始化主要是调用ngx_http_dyups_init_process函数，该函数主要是：
+1. 创建消息读取定时器，定时器处理函数为：ngx_http_dyups_read_msg；
+2. 创建共享内存区，主要是创建ngx_dyups_status_t结构体共享内存区，大小为进程数*结构体大小，结构体主要是存pid和时间。
+* 模块处理函数
+模块处理函数为ngx_http_dyups_interface_handler，主要是接收添加、删除、更新upstream及获取upstream的http请求并进行相应处理。
+* 整体流程
+收到http请求，解析http请求，根据http请求调用不同的处理函数，具体为：
+1.  获取信息调用：ngx_http_dyups_read_msg和ngx_http_dyups_do_get函数；
+2.  删除调用：ngx_http_dyups_do_delete函数；
+3. 添加调用：ngx_http_dyups_interface_read_body函数。
+
+其中ngx_http_dyup_do_delete和ngx_http_dyups_interface_read_body函数函数都会调用ngx_http_dyups_send_msg函数发送共享消息到msg_queue中去，然后其他进程定时去读取消息进行同步，当然若所有进程都处理完成则会消耗消息，另外这里面也会调用健康检查模块动态添加删除节点的函数。
